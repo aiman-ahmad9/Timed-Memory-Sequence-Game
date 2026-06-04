@@ -1,0 +1,820 @@
+Microsoft (R) Macro Assembler Version 6.15.8803		    03/30/26 03:26:29
+main.asm						     Page 1 - 1
+
+
+				; ============================================================
+				; Simon Says Memory Game
+				; 32-bit MASM using Irvine32 Library
+				; ============================================================
+				; TEAM SECTIONS:
+				;   Member 1 — Game Logic    (search: MEMBER 1)
+				;   Member 2 — Display       (search: MEMBER 2)
+				;   Member 3 — Input/Valid.  (search: MEMBER 3)
+				; ============================================================
+
+				INCLUDE Irvine32.inc
+			      C ; Include file for Irvine32.lib             (Irvine32.inc)
+			      C 
+			      C INCLUDE SmallWin.inc		; MS-Windows prototypes, structures, and constants
+			      C .NOLIST
+			      C .LIST
+			      C 
+			      C .NOLIST
+			      C .LIST
+			      C 
+
+				; ------------------------------------------------------------
+				; Console Color Constants
+				; (passed to SetConsoleTextAttribute)
+				; ------------------------------------------------------------
+ = 0000000F			COLOR_DEFAULT   EQU 0Fh   ; white text, black bg
+ = 0000000C			COLOR_RED       EQU 0Ch   ; bright red   — Button 1
+ = 00000009			COLOR_BLUE      EQU 09h   ; bright blue  — Button 2
+ = 0000000A			COLOR_GREEN     EQU 0Ah   ; bright green — Button 3
+ = 0000000E			COLOR_YELLOW    EQU 0Eh   ; bright yellow— Button 4
+ = 00000004			COLOR_DIM_RED   EQU 04h   ; dim red      (LED off state)
+ = 00000001			COLOR_DIM_BLUE  EQU 01h   ; dim blue
+ = 00000002			COLOR_DIM_GREEN EQU 02h   ; dim green
+ = 00000006			COLOR_DIM_YELLOW EQU 06h  ; dim yellow
+
+				; ------------------------------------------------------------
+				; Game Constants
+				; ------------------------------------------------------------
+ = 0000000A			WIN_ROUNDS      EQU 10        ; rounds needed to win
+ = 00000003			MAX_LIVES       EQU 3         ; starting lives
+ = 00000320			INITIAL_DELAY   EQU 800       ; ms per LED flash at level 1
+ = 000000C8			MIN_DELAY       EQU 200       ; fastest flash speed
+ = 00000032			DELAY_DECREMENT EQU 50        ; ms removed per level
+ = 00001388			INPUT_TIMEOUT   EQU 5000      ; ms player has to respond
+ =-0000000B			STD_OUTPUT      EQU -11       ; handle ID for console output
+
+				; ------------------------------------------------------------
+				; .data — SHARED BY ALL MEMBERS — do not remove any variable
+				; ------------------------------------------------------------
+ 00000000			.data
+ 00000000  00000064 [		sequence        BYTE  100 DUP(0)   ; generated pattern  (1=R 2=B 3=G 4=Y)
+	    00
+	   ]
+ 00000064  00000064 [		userInput       BYTE  100 DUP(0)   ; player's input
+	    00
+	   ]
+ 000000C8 00000001		seqLength       DWORD 1            ; current round length
+ 000000CC 00000003		lives           DWORD MAX_LIVES    ; remaining lives
+ 000000D0 00000000		score           DWORD 0            ; current score
+ 000000D4 00000000		highScore       DWORD 0            ; loaded from file
+ 000000D8 00000320		flashDelay      DWORD INITIAL_DELAY; ms per flash (decreases)
+ 000000DC 00000000		consoleHandle   DWORD 0            ; set once in main
+
+				; --- Strings ---
+ 000000E0 E2 95 94 E2 95	str_title       BYTE  "╔══════════════════════════════╗",0
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   97 00
+ 00000141 E2 95 91 20 20	str_title2      BYTE  "║      SIMON SAYS — MASM       ║",0
+	   20 20 20 20 53
+	   49 4D 4F 4E 20
+	   53 41 59 53 20
+	   E2 80 94 20 4D
+	   41 53 4D 20 20
+	   20 20 20 20 20
+	   E2 95 91 00
+ 00000168 E2 95 9A E2 95	str_title3      BYTE  "╚══════════════════════════════╝",0
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   90 E2 95 90 E2
+	   95 90 E2 95 90
+	   E2 95 90 E2 95
+	   9D 00
+ 000001C9 20 20 31 3D 52	str_controls    BYTE  "  1=Red  2=Blue  3=Green  4=Yellow",0
+	   65 64 20 20 32
+	   3D 42 6C 75 65
+	   20 20 33 3D 47
+	   72 65 65 6E 20
+	   20 34 3D 59 65
+	   6C 6C 6F 77 00
+ 000001EC 20 20 50 72 65	str_presskey    BYTE  "  Press any key to start...",0
+	   73 73 20 61 6E
+	   79 20 6B 65 79
+	   20 74 6F 20 73
+	   74 61 72 74 2E
+	   2E 2E 00
+ 00000208 20 20 57 61 74	str_watch       BYTE  "  Watch the sequence!",0
+	   63 68 20 74 68
+	   65 20 73 65 71
+	   75 65 6E 63 65
+	   21 00
+ 0000021E 20 20 59 6F 75	str_your_turn   BYTE  "  Your turn! Repeat the sequence.",0
+	   72 20 74 75 72
+	   6E 21 20 52 65
+	   70 65 61 74 20
+	   74 68 65 20 73
+	   65 71 75 65 6E
+	   63 65 2E 00
+ 00000240 20 20 43 6F 72	str_correct     BYTE  "  Correct!",0
+	   72 65 63 74 21
+	   00
+ 0000024B 20 20 57 72 6F	str_wrong       BYTE  "  Wrong! Lives remaining: ",0
+	   6E 67 21 20 4C
+	   69 76 65 73 20
+	   72 65 6D 61 69
+	   6E 69 6E 67 3A
+	   20 00
+ 00000266 20 20 54 6F 6F	str_timeout     BYTE  "  Too slow!",0
+	   20 73 6C 6F 77
+	   21 00
+ 00000272 20 20 47 41 4D	str_gameover    BYTE  "  GAME OVER",0
+	   45 20 4F 56 45
+	   52 00
+ 0000027E 20 20 59 4F 55	str_winner      BYTE  "  YOU WIN!",0
+	   20 57 49 4E 21
+	   00
+ 00000289 20 20 53 63 6F	str_score_lbl   BYTE  "  Score: ",0
+	   72 65 3A 20 00
+ 00000293 20 20 48 69 67	str_hi_lbl      BYTE  "  High Score: ",0
+	   68 20 53 63 6F
+	   72 65 3A 20 00
+ 000002A2 20 20 4C 69 76	str_lives_lbl   BYTE  "  Lives: ",0
+	   65 73 3A 20 00
+ 000002AC 20 20 4C 65 76	str_level_lbl   BYTE  "  Level: ",0
+	   65 6C 3A 20 00
+ 000002B6 68 69 73 63 6F	str_hsfile      BYTE  "hiscore.txt",0   ; high score filename
+	   72 65 2E 74 78
+	   74 00
+ 000002C2 0D 0A 00		str_newline     BYTE  13,10,0
+
+				; --- LED display strings (each "button" drawn as a block) ---
+ 000002C5 20 5B 20 20 52	led_red_on      BYTE  " [  RED  ] ",0
+	   45 44 20 20 5D
+	   20 00
+ 000002D1 20 5B 20 20 42	led_blue_on     BYTE  " [  BLUE ] ",0
+	   4C 55 45 20 5D
+	   20 00
+ 000002DD 20 5B 20 47 52	led_green_on    BYTE  " [ GREEN ] ",0
+	   45 45 4E 20 5D
+	   20 00
+ 000002E9 20 5B 59 45 4C	led_yellow_on   BYTE  " [YELLOW ] ",0
+	   4C 4F 57 20 5D
+	   20 00
+ 000002F5 20 5B 20 20 20	led_off         BYTE  " [       ] ",0
+	   20 20 20 20 5D
+	   20 00
+
+				; ============================================================
+				; .code
+				; ============================================================
+ 00000000			.code
+
+				; ------------------------------------------------------------
+				; main PROC — game loop
+				; Owned by: whole team (do not modify without discussing)
+				; ------------------------------------------------------------
+ 00000000			main PROC
+				    ; --- Init ---
+ 00000000  E8 00000000 E	    call Clrscr
+ 00000005  E8 00000000 E	    call Randomize
+
+				    ; get console handle once (used for all color calls)
+				    INVOKE GetStdHandle, STD_OUTPUT
+ 00000011  A3 000000DC R	    mov consoleHandle, eax
+
+ 00000016  E8 00000084		    call ResetGame
+ 0000001B  E8 00000085		    call LoadHighScore
+ 00000020  E8 00000081		    call ShowStartScreen
+
+				    ; generate first element before loop starts
+ 00000025  E8 00000076		    call GenerateSequence
+
+ 0000002A			GameLoop:
+ 0000002A  E8 0000007B		    call DrawScoreboard
+ 0000002F  E8 00000073		    call DisplaySequence
+
+ 00000034  E8 00000074		    call GetUserInput           ; fills userInput[]
+ 00000039  E8 00000073		    call ValidateInput          ; EAX = 1 correct, 0 wrong, 2 timeout
+
+ 0000003E  83 F8 01		    cmp eax, 1
+ 00000041  74 1C		    je  RoundCorrect
+ 00000043  83 F8 02		    cmp eax, 2
+ 00000046  74 07		    je  RoundTimeout
+
+				    ; --- Wrong input ---
+ 00000048			RoundWrong:
+ 00000048  E8 00000066		    call HandleFailure
+ 0000004D  EB 05		    jmp  CheckLives
+
+ 0000004F			RoundTimeout:
+ 0000004F  E8 0000005F		    call HandleFailure          ; timeout also costs a life
+
+ 00000054			CheckLives:
+ 00000054  83 3D 000000CC R	    cmp  lives, 0
+	   00
+ 0000005B  74 18		    je   GameOver
+ 0000005D  EB CB		    jmp  GameLoop               ; retry same sequence length
+
+ 0000005F			RoundCorrect:
+ 0000005F  E8 0000004E		    call HandleSuccess          ; score++, speed up
+ 00000064  E8 00000039		    call CheckWinCondition
+ 00000069  83 F8 01		    cmp  eax, 1
+ 0000006C  74 13		    je   GameWon
+ 0000006E  E8 0000002E		    call UpdateSequence         ; add one new element
+ 00000073  EB B5		    jmp  GameLoop
+
+ 00000075			GameOver:
+ 00000075  E8 0000002A		    call SaveHighScore
+ 0000007A  E8 0000002C		    call ShowGameOver
+ 0000007F  EB 0A		    jmp  ExitGame
+
+ 00000081			GameWon:
+ 00000081  E8 0000001E		    call SaveHighScore
+ 00000086  E8 00000021		    call ShowWinScreen
+
+ 0000008B			ExitGame:
+				    INVOKE SetConsoleTextAttribute, consoleHandle, COLOR_DEFAULT
+				    exit
+ 0000009F			main ENDP
+
+
+				; ============================================================
+				; ==================== MEMBER 1 — GAME LOGIC =================
+				; ============================================================
+				; Procedures: ResetGame, GenerateSequence, UpdateSequence,
+				;             CheckWinCondition, UpdateDifficulty,
+				;             SaveHighScore, LoadHighScore
+				; ============================================================
+
+				; ------------------------------------------------------------
+				; ResetGame
+				; Resets all game state to starting values
+				; Affects: seqLength, lives, score, flashDelay, sequence[]
+				; ------------------------------------------------------------
+ 0000009F			ResetGame PROC
+				    ; TODO — Member 1
+ 0000009F  C3			    ret
+ 000000A0			ResetGame ENDP
+
+				; ------------------------------------------------------------
+				; GenerateSequence
+				; Fills sequence[0..seqLength-1] with random values 1-4
+				; Called once at start to seed element 0
+				; Uses: RandomRange (Irvine32), seqLength, sequence[]
+				; ------------------------------------------------------------
+ 000000A0			GenerateSequence PROC
+				    ; TODO — Member 1
+ 000000A0  C3			    ret
+ 000000A1			GenerateSequence ENDP
+
+				; ------------------------------------------------------------
+				; UpdateSequence
+				; Appends one new random value (1-4) to sequence[]
+				; Increments seqLength
+				; Then calls UpdateDifficulty
+				; ------------------------------------------------------------
+ 000000A1			UpdateSequence PROC
+				    ; TODO — Member 1
+ 000000A1  C3			    ret
+ 000000A2			UpdateSequence ENDP
+
+				; ------------------------------------------------------------
+				; CheckWinCondition
+				; Returns EAX = 1 if seqLength > WIN_ROUNDS, else EAX = 0
+				; ------------------------------------------------------------
+ 000000A2			CheckWinCondition PROC
+				    ; TODO — Member 1
+ 000000A2  C3			    ret
+ 000000A3			CheckWinCondition ENDP
+
+				; ------------------------------------------------------------
+				; UpdateDifficulty
+				; Decrements flashDelay by DELAY_DECREMENT
+				; Clamps to MIN_DELAY (never goes below minimum)
+				; Called automatically by UpdateSequence
+				; ------------------------------------------------------------
+ 000000A3			UpdateDifficulty PROC
+				    ; TODO — Member 1
+ 000000A3  C3			    ret
+ 000000A4			UpdateDifficulty ENDP
+
+				; ------------------------------------------------------------
+				; SaveHighScore
+				; Writes highScore DWORD to "hiscore.txt" using Irvine32
+				; file I/O: CreateOutputFile, WriteToFile, CloseFile
+				; If score > highScore, updates highScore first
+				; ------------------------------------------------------------
+ 000000A4			SaveHighScore PROC
+				    ; TODO — Member 1
+ 000000A4  C3			    ret
+ 000000A5			SaveHighScore ENDP
+
+				; ------------------------------------------------------------
+				; LoadHighScore
+				; Opens "hiscore.txt" with OpenInputFile, reads value
+				; into highScore. If file missing, highScore stays 0.
+				; ------------------------------------------------------------
+ 000000A5			LoadHighScore PROC
+				    ; TODO — Member 1
+ 000000A5  C3			    ret
+ 000000A6			LoadHighScore ENDP
+
+
+				; ============================================================
+				; ==================== MEMBER 2 — DISPLAY ====================
+				; ============================================================
+				; Procedures: ShowStartScreen, DisplaySequence, DrawLED,
+				;             ClearLED, DrawScoreboard, ShowGameOver,
+				;             ShowWinScreen
+				; ============================================================
+				; Key tools:
+				;   Gotoxy x, y          — move cursor to column x, row y
+				;   WriteString          — print OFFSET of a string in EDX
+				;   WriteDec             — print DWORD in EAX
+				;   INVOKE SetConsoleTextAttribute, consoleHandle, COLOR_xxx
+				;   INVOKE Sleep, flashDelay
+				; ============================================================
+
+				; ------------------------------------------------------------
+				; ShowStartScreen
+				; Clears screen, prints title banner, controls legend,
+				; and waits for any keypress before returning
+				; ------------------------------------------------------------
+ 000000A6			ShowStartScreen PROC
+				    ; TODO — Member 2
+ 000000A6  C3			    ret
+ 000000A7			ShowStartScreen ENDP
+
+				; ------------------------------------------------------------
+				; DisplaySequence
+				; Loops through sequence[0..seqLength-1]
+				; For each element calls DrawLED then ClearLED
+				; Uses flashDelay for both on-time and gap between flashes
+				; ------------------------------------------------------------
+ 000000A7			DisplaySequence PROC
+				    ; TODO — Member 2
+ 000000A7  C3			    ret
+ 000000A8			DisplaySequence ENDP
+
+				; ------------------------------------------------------------
+				; DrawLED
+				; Input: AL = button number (1-4)
+				; Prints the colored LED block at a fixed screen position
+				; Uses SetConsoleTextAttribute to set color before printing
+				; COLOR: 1=Red 2=Blue 3=Green 4=Yellow
+				; ------------------------------------------------------------
+ 000000A8			DrawLED PROC
+				    ; TODO — Member 2
+ 000000A8  C3			    ret
+ 000000A9			DrawLED ENDP
+
+				; ------------------------------------------------------------
+				; ClearLED
+				; Input: AL = button number (1-4)
+				; Redraws same position with dim color (LED off state)
+				; Called after DrawLED + Sleep to turn the LED off
+				; ------------------------------------------------------------
+ 000000A9			ClearLED PROC
+				    ; TODO — Member 2
+ 000000A9  C3			    ret
+ 000000AA			ClearLED ENDP
+
+				; ------------------------------------------------------------
+				; DrawScoreboard
+				; Prints current score, high score, lives, and level
+				; at the top of the screen using Gotoxy
+				; Called at the start of every game loop iteration
+				; ------------------------------------------------------------
+ 000000AA			DrawScoreboard PROC
+				    ; TODO — Member 2
+ 000000AA  C3			    ret
+ 000000AB			DrawScoreboard ENDP
+
+				; ------------------------------------------------------------
+				; ShowGameOver
+				; Displays GAME OVER screen with final score
+				; Waits for keypress then returns
+				; ------------------------------------------------------------
+ 000000AB			ShowGameOver PROC
+				    ; TODO — Member 2
+ 000000AB  C3			    ret
+ 000000AC			ShowGameOver ENDP
+
+				; ------------------------------------------------------------
+				; ShowWinScreen
+				; Displays YOU WIN screen with final score
+				; Waits for keypress then returns
+				; ------------------------------------------------------------
+ 000000AC			ShowWinScreen PROC
+				    ; TODO — Member 2
+ 000000AC  C3			    ret
+ 000000AD			ShowWinScreen ENDP
+
+
+				; ============================================================
+				; ==================== MEMBER 3 — INPUT & VALIDATION =========
+				; ============================================================
+				; Procedures: GetUserInput, ValidateInput, HandleSuccess,
+				;             HandleFailure, TimedInputLoop, EchoLED,
+				;             ShowCountdown
+				; ============================================================
+				; Key tools:
+				;   ReadChar             — returns keypress in AL (Irvine32)
+				;   INVOKE GetTickCount  — returns ms since boot in EAX
+				;   INPUT_TIMEOUT        — ms constant for countdown
+				; Return convention for ValidateInput:
+				;   EAX = 1  correct
+				;   EAX = 0  wrong key
+				;   EAX = 2  timed out
+				; ============================================================
+
+				; ------------------------------------------------------------
+				; GetUserInput
+				; Reads exactly seqLength keypresses into userInput[]
+				; Each keypress: call EchoLED to flash the button,
+				; then store the value.
+				; Uses TimedInputLoop to enforce INPUT_TIMEOUT per key.
+				; If timeout occurs, store 0 and stop reading.
+				; ------------------------------------------------------------
+ 000000AD			GetUserInput PROC
+				    ; TODO — Member 3
+ 000000AD  C3			    ret
+ 000000AE			GetUserInput ENDP
+
+				; ------------------------------------------------------------
+				; TimedInputLoop
+				; Waits for a single keypress within INPUT_TIMEOUT ms
+				; Returns: AL = key pressed ('1'-'4'), or 0 if timed out
+				; Uses GetTickCount to measure elapsed time
+				; Calls ShowCountdown each iteration to update display
+				; ------------------------------------------------------------
+ 000000AE			TimedInputLoop PROC
+				    ; TODO — Member 3
+ 000000AE  C3			    ret
+ 000000AF			TimedInputLoop ENDP
+
+				; ------------------------------------------------------------
+				; EchoLED
+				; Input: AL = button number (1-4)
+				; Flashes the LED briefly when player presses a key
+				; Same visual as DrawLED+ClearLED but shorter duration (150ms)
+				; ------------------------------------------------------------
+ 000000AF			EchoLED PROC
+				    ; TODO — Member 3
+ 000000AF  C3			    ret
+ 000000B0			EchoLED ENDP
+
+				; ------------------------------------------------------------
+				; ShowCountdown
+				; Input: EAX = milliseconds remaining
+				; Converts to seconds, prints at fixed screen position
+				; e.g. "  Time: 4s"
+				; ------------------------------------------------------------
+ 000000B0			ShowCountdown PROC
+				    ; TODO — Member 3
+ 000000B0  C3			    ret
+ 000000B1			ShowCountdown ENDP
+
+				; ------------------------------------------------------------
+				; ValidateInput
+				; Compares userInput[] against sequence[] for seqLength bytes
+				; Returns: EAX = 1 (all match), 0 (mismatch), 2 (timeout)
+				;          EAX = 2 if any userInput byte is 0 (timeout marker)
+				; ------------------------------------------------------------
+ 000000B1			ValidateInput PROC
+				    ; TODO — Member 3
+ 000000B1  C3			    ret
+ 000000B2			ValidateInput ENDP
+
+				; ------------------------------------------------------------
+				; HandleSuccess
+				; Increments score, prints str_correct, brief pause
+				; ------------------------------------------------------------
+ 000000B2			HandleSuccess PROC
+				    ; TODO — Member 3
+ 000000B2  C3			    ret
+ 000000B3			HandleSuccess ENDP
+
+				; ------------------------------------------------------------
+				; HandleFailure
+				; Decrements lives, prints str_wrong + remaining lives
+				; Brief pause so player can read message
+				; ------------------------------------------------------------
+ 000000B3			HandleFailure PROC
+				    ; TODO — Member 3
+ 000000B3  C3			    ret
+ 000000B4			HandleFailure ENDP
+
+				END main
+Microsoft (R) Macro Assembler Version 6.15.8803		    03/30/26 03:26:29
+main.asm						     Symbols 2 - 1
+
+
+
+
+Structures and Unions:
+
+                N a m e                  Size
+                                         Offset      Type
+
+CONSOLE_CURSOR_INFO  . . . . . .	 00000005
+  dwSize . . . . . . . . . . . .	 00000000	 DWord
+  bVisible . . . . . . . . . . .	 00000004	 Byte
+CONSOLE_SCREEN_BUFFER_INFO . . .	 00000016
+  dwSize . . . . . . . . . . . .	 00000000	 DWord
+  dwCursorPos  . . . . . . . . .	 00000004	 DWord
+  wAttributes  . . . . . . . . .	 00000008	 Word
+  srWindow . . . . . . . . . . .	 0000000A	 QWord
+  maxWinSize . . . . . . . . . .	 00000012	 DWord
+COORD  . . . . . . . . . . . . .	 00000004
+  X  . . . . . . . . . . . . . .	 00000000	 Word
+  Y  . . . . . . . . . . . . . .	 00000002	 Word
+FILETIME . . . . . . . . . . . .	 00000008
+  loDateTime . . . . . . . . . .	 00000000	 DWord
+  hiDateTime . . . . . . . . . .	 00000004	 DWord
+SMALL_RECT . . . . . . . . . . .	 00000008
+  Left . . . . . . . . . . . . .	 00000000	 Word
+  Top  . . . . . . . . . . . . .	 00000002	 Word
+  Right  . . . . . . . . . . . .	 00000004	 Word
+  Bottom . . . . . . . . . . . .	 00000006	 Word
+SYSTEMTIME . . . . . . . . . . .	 00000010
+  wYear  . . . . . . . . . . . .	 00000000	 Word
+  wMonth . . . . . . . . . . . .	 00000002	 Word
+  wDayOfWeek . . . . . . . . . .	 00000004	 Word
+  wDay . . . . . . . . . . . . .	 00000006	 Word
+  wHour  . . . . . . . . . . . .	 00000008	 Word
+  wMinute  . . . . . . . . . . .	 0000000A	 Word
+  wSecond  . . . . . . . . . . .	 0000000C	 Word
+  wMilliseconds  . . . . . . . .	 0000000E	 Word
+
+
+Segments and Groups:
+
+                N a m e                 Size     Length   Align   Combine Class
+
+FLAT . . . . . . . . . . . . . .	GROUP
+STACK  . . . . . . . . . . . . .	32 Bit	 00001000 DWord	  Stack	  'STACK'	 
+_DATA  . . . . . . . . . . . . .	32 Bit	 00000301 DWord	  Public  'DATA'	
+_TEXT  . . . . . . . . . . . . .	32 Bit	 000000B4 DWord	  Public  'CODE'	
+
+
+Procedures,  parameters and locals:
+
+                N a m e                 Type     Value    Attr
+
+CheckWinCondition  . . . . . . .	P Near	 000000A2 _TEXT	Length= 00000001 Public STDCALL
+ClearLED . . . . . . . . . . . .	P Near	 000000A9 _TEXT	Length= 00000001 Public STDCALL
+CloseHandle  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ClrScr . . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+CreateFileA  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Crlf . . . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Delay  . . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+DisplaySequence  . . . . . . . .	P Near	 000000A7 _TEXT	Length= 00000001 Public STDCALL
+DrawLED  . . . . . . . . . . . .	P Near	 000000A8 _TEXT	Length= 00000001 Public STDCALL
+DrawScoreboard . . . . . . . . .	P Near	 000000AA _TEXT	Length= 00000001 Public STDCALL
+DumpMem  . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+DumpRegs . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+EchoLED  . . . . . . . . . . . .	P Near	 000000AF _TEXT	Length= 00000001 Public STDCALL
+ExitProcess  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+FlushConsoleInputBuffer  . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GenerateSequence . . . . . . . .	P Near	 000000A0 _TEXT	Length= 00000001 Public STDCALL
+GetCommandTail . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetConsoleCP . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetConsoleCursorInfo . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetConsoleMode . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetConsoleScreenBufferInfo . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetDateTime  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetLocalTime . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetMseconds  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetNumberOfConsoleInputEvents  .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetStdHandle . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetSystemTime  . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetTickCount . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+GetUserInput . . . . . . . . . .	P Near	 000000AD _TEXT	Length= 00000001 Public STDCALL
+Gotoxy . . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+HandleFailure  . . . . . . . . .	P Near	 000000B3 _TEXT	Length= 00000001 Public STDCALL
+HandleSuccess  . . . . . . . . .	P Near	 000000B2 _TEXT	Length= 00000001 Public STDCALL
+IsDigit  . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+LoadHighScore  . . . . . . . . .	P Near	 000000A5 _TEXT	Length= 00000001 Public STDCALL
+PeekConsoleInputA  . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Random32 . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+RandomRange  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Randomize  . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadChar . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadConsoleA . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadConsoleInputA  . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadFile . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadHex  . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadInt  . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ReadString . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ResetGame  . . . . . . . . . . .	P Near	 0000009F _TEXT	Length= 00000001 Public STDCALL
+SaveHighScore  . . . . . . . . .	P Near	 000000A4 _TEXT	Length= 00000001 Public STDCALL
+SetConsoleCursorInfo . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetConsoleCursorPosition . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetConsoleMode . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetConsoleScreenBufferSize . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetConsoleTextAttribute  . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetConsoleTitleA . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetConsoleWindowInfo . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetFilePointer . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SetTextColor . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+ShowCountdown  . . . . . . . . .	P Near	 000000B0 _TEXT	Length= 00000001 Public STDCALL
+ShowGameOver . . . . . . . . . .	P Near	 000000AB _TEXT	Length= 00000001 Public STDCALL
+ShowStartScreen  . . . . . . . .	P Near	 000000A6 _TEXT	Length= 00000001 Public STDCALL
+ShowWinScreen  . . . . . . . . .	P Near	 000000AC _TEXT	Length= 00000001 Public STDCALL
+Sleep  . . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Str_compare  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Str_copy . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Str_length . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Str_trim . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+Str_ucase  . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+SystemTimeToFileTime . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+TimedInputLoop . . . . . . . . .	P Near	 000000AE _TEXT	Length= 00000001 Public STDCALL
+UpdateDifficulty . . . . . . . .	P Near	 000000A3 _TEXT	Length= 00000001 Public STDCALL
+UpdateSequence . . . . . . . . .	P Near	 000000A1 _TEXT	Length= 00000001 Public STDCALL
+ValidateInput  . . . . . . . . .	P Near	 000000B1 _TEXT	Length= 00000001 Public STDCALL
+WaitMsg  . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteBin . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteChar  . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteConsoleA  . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteConsoleOutputAttribute  . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteConsoleOutputCharacterA . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteDec . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteFile  . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteHex . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteInt . . . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+WriteString  . . . . . . . . . .	P Near	 00000000 FLAT	Length= 00000000 External STDCALL
+main . . . . . . . . . . . . . .	P Near	 00000000 _TEXT	Length= 0000009F Public STDCALL
+  GameLoop . . . . . . . . . . .	L Near	 0000002A _TEXT	
+  RoundWrong . . . . . . . . . .	L Near	 00000048 _TEXT	
+  RoundTimeout . . . . . . . . .	L Near	 0000004F _TEXT	
+  CheckLives . . . . . . . . . .	L Near	 00000054 _TEXT	
+  RoundCorrect . . . . . . . . .	L Near	 0000005F _TEXT	
+  GameOver . . . . . . . . . . .	L Near	 00000075 _TEXT	
+  GameWon  . . . . . . . . . . .	L Near	 00000081 _TEXT	
+  ExitGame . . . . . . . . . . .	L Near	 0000008B _TEXT	
+
+
+Symbols:
+
+                N a m e                 Type     Value    Attr
+
+@CodeSize  . . . . . . . . . . .	Number	 00000000h   
+@DataSize  . . . . . . . . . . .	Number	 00000000h   
+@Interface . . . . . . . . . . .	Number	 00000003h   
+@Model . . . . . . . . . . . . .	Number	 00000007h   
+@code  . . . . . . . . . . . . .	Text   	 _TEXT
+@data  . . . . . . . . . . . . .	Text   	 FLAT
+@fardata?  . . . . . . . . . . .	Text   	 FLAT
+@fardata . . . . . . . . . . . .	Text   	 FLAT
+@stack . . . . . . . . . . . . .	Text   	 FLAT
+COLOR_BLUE . . . . . . . . . . .	Number	 00000009h   
+COLOR_DEFAULT  . . . . . . . . .	Number	 0000000Fh   
+COLOR_DIM_BLUE . . . . . . . . .	Number	 00000001h   
+COLOR_DIM_GREEN  . . . . . . . .	Number	 00000002h   
+COLOR_DIM_RED  . . . . . . . . .	Number	 00000004h   
+COLOR_DIM_YELLOW . . . . . . . .	Number	 00000006h   
+COLOR_GREEN  . . . . . . . . . .	Number	 0000000Ah   
+COLOR_RED  . . . . . . . . . . .	Number	 0000000Ch   
+COLOR_YELLOW . . . . . . . . . .	Number	 0000000Eh   
+CREATE_ALWAYS  . . . . . . . . .	Number	 00000002h   
+CREATE_NEW . . . . . . . . . . .	Number	 00000001h   
+CreateFile . . . . . . . . . . .	Text   	 CreateFileA
+DELAY_DECREMENT  . . . . . . . .	Number	 00000032h   
+DO_NOT_SHARE . . . . . . . . . .	Number	 00000000h   
+ENABLE_ECHO_INPUT  . . . . . . .	Number	 00000004h   
+ENABLE_LINE_INPUT  . . . . . . .	Number	 00000002h   
+ENABLE_MOUSE_INPUT . . . . . . .	Number	 00000010h   
+ENABLE_PROCESSED_INPUT . . . . .	Number	 00000001h   
+ENABLE_PROCESSED_OUTPUT  . . . .	Number	 00000001h   
+ENABLE_WINDOW_INPUT  . . . . . .	Number	 00000008h   
+ENABLE_WRAP_AT_EOL_OUTPUT  . . .	Number	 00000002h   
+FALSE  . . . . . . . . . . . . .	Number	 00000000h   
+FILE_APPEND_DATA . . . . . . . .	Number	 00000004h   
+FILE_ATTRIBUTE_ARCHIVE . . . . .	Number	 00000020h   
+FILE_ATTRIBUTE_COMPRESSED  . . .	Number	 00000800h   
+FILE_ATTRIBUTE_DEVICE  . . . . .	Number	 00000040h   
+FILE_ATTRIBUTE_DIRECTORY . . . .	Number	 00000010h   
+FILE_ATTRIBUTE_ENCRYPTED . . . .	Number	 00004000h   
+FILE_ATTRIBUTE_HIDDEN  . . . . .	Number	 00000002h   
+FILE_ATTRIBUTE_NORMAL  . . . . .	Number	 00000080h   
+FILE_ATTRIBUTE_NOT_CONTENT_INDEXED .	Number	 00002000h   
+FILE_ATTRIBUTE_OFFLINE . . . . .	Number	 00001000h   
+FILE_ATTRIBUTE_READONLY  . . . .	Number	 00000001h   
+FILE_ATTRIBUTE_REPARSE_POINT . .	Number	 00000400h   
+FILE_ATTRIBUTE_SPARSE_FILE . . .	Number	 00000200h   
+FILE_ATTRIBUTE_SYSTEM  . . . . .	Number	 00000004h   
+FILE_ATTRIBUTE_TEMPORARY . . . .	Number	 00000100h   
+FILE_BEGIN . . . . . . . . . . .	Number	 00000000h   
+FILE_CURRENT . . . . . . . . . .	Number	 00000001h   
+FILE_DELETE_CHILD  . . . . . . .	Number	 00000040h   
+FILE_END . . . . . . . . . . . .	Number	 00000002h   
+FILE_READ_DATA . . . . . . . . .	Number	 00000001h   
+FILE_SHARE_DELETE  . . . . . . .	Number	 00000004h   
+FILE_SHARE_READ  . . . . . . . .	Number	 00000001h   
+FILE_SHARE_WRITE . . . . . . . .	Number	 00000002h   
+FILE_WRITE_DATA  . . . . . . . .	Number	 00000002h   
+FOCUS_EVENT  . . . . . . . . . .	Number	 00000010h   
+GENERIC_ALL  . . . . . . . . . .	Number	 10000000h   
+GENERIC_EXECUTE  . . . . . . . .	Number	 20000000h   
+GENERIC_READ . . . . . . . . . .	Number	 -80000000h   
+GENERIC_WRITE  . . . . . . . . .	Number	 40000000h   
+INITIAL_DELAY  . . . . . . . . .	Number	 00000320h   
+INPUT_TIMEOUT  . . . . . . . . .	Number	 00001388h   
+INVALID_HANDLE_VALUE . . . . . .	Number	 -00000001h   
+KEY_EVENT  . . . . . . . . . . .	Number	 00000001h   
+MAX_LIVES  . . . . . . . . . . .	Number	 00000003h   
+MENU_EVENT . . . . . . . . . . .	Number	 00000008h   
+MIN_DELAY  . . . . . . . . . . .	Number	 000000C8h   
+MOUSE_EVENT  . . . . . . . . . .	Number	 00000002h   
+NULL . . . . . . . . . . . . . .	Number	 00000000h   
+OPEN_ALWAYS  . . . . . . . . . .	Number	 00000004h   
+OPEN_EXISTING  . . . . . . . . .	Number	 00000003h   
+PeekConsoleInput . . . . . . . .	Text   	 PeekConsoleInputA
+ReadConsoleInput . . . . . . . .	Text   	 ReadConsoleInputA
+ReadConsole  . . . . . . . . . .	Text   	 ReadConsoleA
+STD_INPUT_HANDLE . . . . . . . .	Number	 -0000000Ah   
+STD_OUTPUT_HANDLE  . . . . . . .	Number	 -0000000Bh   
+STD_OUTPUT . . . . . . . . . . .	Number	 -0000000Bh   
+SetConsoleTitle  . . . . . . . .	Text   	 SetConsoleTitleA
+TRUE . . . . . . . . . . . . . .	Number	 00000001h   
+TRUNCATE_EXISTING  . . . . . . .	Number	 00000005h   
+WINDOW_BUFFER_SIZE_EVENT . . . .	Number	 00000004h   
+WIN_ROUNDS . . . . . . . . . . .	Number	 0000000Ah   
+WriteConsoleOutputCharacter  . .	Text   	 WriteConsoleOutputCharacterA
+WriteConsole . . . . . . . . . .	Text   	 WriteConsoleA
+black  . . . . . . . . . . . . .	Number	 00000000h   
+blue . . . . . . . . . . . . . .	Number	 00000001h   
+brown  . . . . . . . . . . . . .	Number	 00000006h   
+consoleHandle  . . . . . . . . .	DWord	 000000DC _DATA	
+cyan . . . . . . . . . . . . . .	Number	 00000003h   
+exit . . . . . . . . . . . . . .	Text   	 INVOKE ExitProcess,0
+flashDelay . . . . . . . . . . .	DWord	 000000D8 _DATA	
+gray . . . . . . . . . . . . . .	Number	 00000008h   
+green  . . . . . . . . . . . . .	Number	 00000002h   
+highScore  . . . . . . . . . . .	DWord	 000000D4 _DATA	
+led_blue_on  . . . . . . . . . .	Byte	 000002D1 _DATA	
+led_green_on . . . . . . . . . .	Byte	 000002DD _DATA	
+led_off  . . . . . . . . . . . .	Byte	 000002F5 _DATA	
+led_red_on . . . . . . . . . . .	Byte	 000002C5 _DATA	
+led_yellow_on  . . . . . . . . .	Byte	 000002E9 _DATA	
+lightBlue  . . . . . . . . . . .	Number	 00000009h   
+lightCyan  . . . . . . . . . . .	Number	 0000000Bh   
+lightGray  . . . . . . . . . . .	Number	 00000007h   
+lightGreen . . . . . . . . . . .	Number	 0000000Ah   
+lightMagenta . . . . . . . . . .	Number	 0000000Dh   
+lightRed . . . . . . . . . . . .	Number	 0000000Ch   
+lives  . . . . . . . . . . . . .	DWord	 000000CC _DATA	
+magenta  . . . . . . . . . . . .	Number	 00000005h   
+red  . . . . . . . . . . . . . .	Number	 00000004h   
+score  . . . . . . . . . . . . .	DWord	 000000D0 _DATA	
+seqLength  . . . . . . . . . . .	DWord	 000000C8 _DATA	
+sequence . . . . . . . . . . . .	Byte	 00000000 _DATA	
+str_controls . . . . . . . . . .	Byte	 000001C9 _DATA	
+str_correct  . . . . . . . . . .	Byte	 00000240 _DATA	
+str_gameover . . . . . . . . . .	Byte	 00000272 _DATA	
+str_hi_lbl . . . . . . . . . . .	Byte	 00000293 _DATA	
+str_hsfile . . . . . . . . . . .	Byte	 000002B6 _DATA	
+str_level_lbl  . . . . . . . . .	Byte	 000002AC _DATA	
+str_lives_lbl  . . . . . . . . .	Byte	 000002A2 _DATA	
+str_newline  . . . . . . . . . .	Byte	 000002C2 _DATA	
+str_presskey . . . . . . . . . .	Byte	 000001EC _DATA	
+str_score_lbl  . . . . . . . . .	Byte	 00000289 _DATA	
+str_timeout  . . . . . . . . . .	Byte	 00000266 _DATA	
+str_title2 . . . . . . . . . . .	Byte	 00000141 _DATA	
+str_title3 . . . . . . . . . . .	Byte	 00000168 _DATA	
+str_title  . . . . . . . . . . .	Byte	 000000E0 _DATA	
+str_watch  . . . . . . . . . . .	Byte	 00000208 _DATA	
+str_winner . . . . . . . . . . .	Byte	 0000027E _DATA	
+str_wrong  . . . . . . . . . . .	Byte	 0000024B _DATA	
+str_your_turn  . . . . . . . . .	Byte	 0000021E _DATA	
+userInput  . . . . . . . . . . .	Byte	 00000064 _DATA	
+white  . . . . . . . . . . . . .	Number	 0000000Fh   
+yellow . . . . . . . . . . . . .	Number	 0000000Eh   
+
+	   0 Warnings
+	   0 Errors
